@@ -25,6 +25,18 @@ local SESSION = {
   mtime = 1000,
 }
 
+-- Several tests above rely on `without()` to build a fixture with a field
+-- genuinely absent (see the comment on its definition: naive tbl_extend with
+-- a nil field is a no-op). Pin its own correctness so nobody "simplifies"
+-- it back to tbl_extend and silently makes those tests vacuous again.
+describe("without", function()
+  it("nulls the requested field without touching the original", function()
+    local s = without(SESSION, "title")
+    assert.is_nil(s.title)
+    assert.equals("Add refund type to order widget", SESSION.title)
+  end)
+end)
+
 describe("recap.relative_time", function()
   it("renders seconds under a minute", function()
     assert.equals("just now", recap.relative_time(30, 40))
@@ -169,6 +181,26 @@ describe("recap.worktree_lines", function()
     local text = table.concat(recap.worktree_lines(unknown, {}, 1000), "\n")
     assert.is_truthy(text:lower():find("unavailable", 1, true))
     assert.is_falsy(text:find("clean", 1, true))
+  end)
+
+  it("aligns every label's value to the same column", function()
+    -- path/branch/upstream/changes all appear together on the "readable
+    -- status" branch. Their values must all start at the same column, and
+    -- must keep doing so if a label is renamed or a new one is added --
+    -- hence computing the column from the longest label rather than
+    -- hand-padding each string.
+    local lines = recap.worktree_lines(WT, {}, 1000)
+    local columns = {}
+    for _, line in ipairs(lines) do
+      local _, prefix_end = line:find("^%a+:%s+")
+      if prefix_end then
+        columns[#columns + 1] = prefix_end + 1
+      end
+    end
+    assert.equals(4, #columns) -- path, branch, upstream, changes
+    for _, col in ipairs(columns) do
+      assert.equals(columns[1], col)
+    end
   end)
 
   it("says so when a worktree has no sessions", function()

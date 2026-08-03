@@ -3,6 +3,27 @@ local M = {}
 local MAX_FILES = 3
 local MAX_PROMPT = 70
 
+-- The "status" branch (git status unavailable) and the "upstream"/"changes"
+-- branch (git status read fine) are mutually exclusive, but a user moving
+-- the cursor between a readable and an unreadable worktree should not see
+-- the block visibly jump. Aligning every label -- across both branches -- to
+-- the width of the longest one keeps them consistent with each other, and
+-- keeps working if a label is later renamed or another one added.
+local WORKTREE_LABELS = { "path", "branch", "upstream", "changes", "status" }
+local WORKTREE_LABEL_WIDTH = 0
+for _, name in ipairs(WORKTREE_LABELS) do
+  WORKTREE_LABEL_WIDTH = math.max(WORKTREE_LABEL_WIDTH, #name)
+end
+
+--- Render a "label: value" line, padding the label so its value lands in the
+--- same column as every other label in WORKTREE_LABELS.
+---@param name string
+---@param value string
+---@return string
+local function labeled(name, value)
+  return name .. ":" .. string.rep(" ", WORKTREE_LABEL_WIDTH - #name + 1) .. value
+end
+
 --- Squash a multi-line prompt into a single trimmed line and cap its length.
 ---@param text string?
 ---@param limit integer?
@@ -109,27 +130,26 @@ end
 function M.worktree_lines(worktree, sessions, now)
   local lines = { "# " .. vim.fn.fnamemodify(worktree.path, ":t"), "" }
 
-  lines[#lines + 1] = "path:   " .. worktree.path
-  lines[#lines + 1] = "branch: " .. (worktree.branch or (worktree.detached and "(detached)") or "-")
+  lines[#lines + 1] = labeled("path", worktree.path)
+  lines[#lines + 1] = labeled("branch", worktree.branch or (worktree.detached and "(detached)") or "-")
 
   -- A nil dirty count means `git status` could not be run for this worktree,
   -- so upstream/ahead/behind are unknown too. Say so rather than implying the
   -- tree is clean and in sync.
   if worktree.dirty == nil then
-    lines[#lines + 1] = "status:   unavailable (git status failed)"
+    lines[#lines + 1] = labeled("status", "unavailable (git status failed)")
   else
     if worktree.upstream then
-      lines[#lines + 1] = ("upstream: %s (ahead %d, behind %d)"):format(
-        worktree.upstream,
-        worktree.ahead or 0,
-        worktree.behind or 0
+      lines[#lines + 1] = labeled(
+        "upstream",
+        ("%s (ahead %d, behind %d)"):format(worktree.upstream, worktree.ahead or 0, worktree.behind or 0)
       )
     else
-      lines[#lines + 1] = "upstream: none"
+      lines[#lines + 1] = labeled("upstream", "none")
     end
 
-    lines[#lines + 1] = "changes: "
-      .. (worktree.dirty == 0 and "clean" or (worktree.dirty .. " file(s) modified"))
+    lines[#lines + 1] =
+      labeled("changes", worktree.dirty == 0 and "clean" or (worktree.dirty .. " file(s) modified"))
   end
   lines[#lines + 1] = ""
 
