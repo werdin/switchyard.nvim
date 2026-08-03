@@ -54,4 +54,45 @@ function M.parse_worktree_list(out)
   return worktrees
 end
 
+---@class SwitchyardStatus
+---@field dirty integer
+---@field ahead integer?
+---@field behind integer?
+---@field branch string?
+---@field upstream string?
+---@field detached boolean
+
+--- Parse the output of `git status --porcelain=v2 --branch`.
+--- Lines starting with "#" are headers; every other line is one changed path.
+---@param out string
+---@return SwitchyardStatus
+function M.parse_status(out)
+  local status = { dirty = 0, detached = false }
+
+  for line in (out .. "\n"):gmatch("([^\n]*)\n") do
+    if line == "" then -- luacheck: ignore
+    elseif line:sub(1, 1) == "#" then
+      local head = line:match("^# branch%.head (.+)$")
+      local upstream = line:match("^# branch%.upstream (.+)$")
+      local ahead, behind = line:match("^# branch%.ab %+(%d+) %-(%d+)$")
+      if head then
+        if head == "(detached)" then
+          status.detached = true
+        else
+          status.branch = head
+        end
+      elseif upstream then
+        status.upstream = upstream
+      elseif ahead then
+        status.ahead = tonumber(ahead)
+        status.behind = tonumber(behind)
+      end
+    else
+      status.dirty = status.dirty + 1
+    end
+  end
+
+  return status
+end
+
 return M
