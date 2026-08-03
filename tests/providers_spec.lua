@@ -31,6 +31,18 @@ describe("providers registry", function()
     end)
   end)
 
+  it("rejects a provider missing resume_cmd", function()
+    assert.has_error(function()
+      providers.register({ name = "broken", sessions_for = function() end })
+    end)
+  end)
+
+  it("rejects a provider whose resume_cmd is not a function", function()
+    assert.has_error(function()
+      providers.register({ name = "broken", sessions_for = function() end, resume_cmd = "not-a-function" })
+    end)
+  end)
+
   it("collects sessions from every provider", function()
     providers.register({
       name = "a",
@@ -231,5 +243,93 @@ describe("providers registry", function()
 
     assert.same(ids_of(got1), ids_of(got2))
     assert.same({ "alpha", "charlie", "bravo", "delta" }, ids_of(got1))
+  end)
+
+  it("does not lose other providers' sessions when one provider throws before calling back", function()
+    providers.register({
+      name = "boom",
+      sessions_for = function()
+        error("boom exploded")
+      end,
+      resume_cmd = function() end,
+    })
+    providers.register({
+      name = "good",
+      sessions_for = function(_, cb)
+        cb({ { id = "1", provider = "good", mtime = 100 } })
+      end,
+      resume_cmd = function() end,
+    })
+
+    local notified = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg, level)
+      notified[#notified + 1] = { msg = msg, level = level }
+    end
+
+    local fire_count = 0
+    local got
+    local ok = pcall(function()
+      providers.sessions_for("/tmp", function(s)
+        fire_count = fire_count + 1
+        got = s
+      end)
+    end)
+    vim.notify = orig_notify
+
+    assert.is_true(ok, "sessions_for must not raise even though one provider throws")
+    assert.equals(1, fire_count)
+    assert.equals(1, #got)
+    assert.equals("1", got[1].id)
+
+    assert.equals(1, #notified)
+    assert.equals(vim.log.levels.WARN, notified[1].level)
+    assert.matches("boom", notified[1].msg)
+  end)
+
+  it("does not double-settle a provider that calls back and then throws", function()
+    providers.register({
+      name = "flaky-throw",
+      sessions_for = function(_, cb)
+        cb({ { id = "1", provider = "flaky-throw", mtime = 100 } })
+        error("boom after reporting")
+      end,
+      resume_cmd = function() end,
+    })
+    providers.register({
+      name = "good",
+      sessions_for = function(_, cb)
+        cb({ { id = "2", provider = "good", mtime = 200 } })
+      end,
+      resume_cmd = function() end,
+    })
+
+    local fire_count = 0
+    local got
+    local ok = pcall(function()
+      providers.sessions_for("/tmp", function(s)
+        fire_count = fire_count + 1
+        got = s
+      end)
+    end)
+
+    assert.is_true(ok, "sessions_for must not raise even though one provider throws after reporting")
+    assert.equals(1, fire_count)
+    local ids = {}
+    for _, s in ipairs(got) do
+      ids[#ids + 1] = s.id
+    end
+    table.sort(ids)
+    assert.same({ "1", "2" }, ids)
+  end)
+
+  it("finds a registered provider by name", function()
+    local p = { name = "a", sessions_for = function() end, resume_cmd = function() end }
+    providers.register(p)
+    assert.equals(p, providers.find("a"))
+  end)
+
+  it("returns nil from find() when no provider matches the name", function()
+    assert.is_nil(providers.find("missing"))
   end)
 end)

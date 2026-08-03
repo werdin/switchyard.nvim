@@ -43,7 +43,10 @@ function M.register(provider)
   registry[#registry + 1] = provider
 end
 
---- Drop every registered provider. Used by tests.
+--- Drop every registered provider, leaving the registry empty. Called by
+--- tests to isolate examples, and by `setup()` (Task 15) at the start of
+--- every configuration so re-running `setup()` doesn't accumulate stale
+--- providers from a previous call.
 function M.reset()
   registry = {}
 end
@@ -51,6 +54,18 @@ end
 ---@return SwitchyardProvider[]
 function M.enabled()
   return registry
+end
+
+--- Look up a registered provider by name.
+---@param name string
+---@return SwitchyardProvider|nil
+function M.find(name)
+  for _, provider in ipairs(registry) do
+    if provider.name == name then
+      return provider
+    end
+  end
+  return nil
 end
 
 --- Gather sessions from every provider for `cwd`, newest first (ties broken
@@ -67,20 +82,17 @@ function M.sessions_for(cwd, cb)
   local all = {}
   for _, provider in ipairs(registry) do
     -- One-shot guard: a provider must call its callback exactly once. If it
-    -- calls back again, ignore the extra call and warn instead of letting a
-    -- premature `pending == 0` fire the aggregate early and silently drop
-    -- every session still to come from the remaining providers.
+    -- calls back again (or throws after already reporting), ignore the extra
+    -- call/error instead of letting a premature `pending == 0` fire the
+    -- aggregate early and silently drop every session still to come from the
+    -- remaining providers.
     local done = false
-    provider.sessions_for(cwd, function(sessions)
+
+    --- Settle this provider's contribution exactly once. Returns true the
+    --- first time it is called for this provider, false on any later call.
+    local function settle(sessions)
       if done then
-        vim.notify(
-          string.format(
-            "switchyard: provider '%s' called its sessions_for callback more than once; ignoring the extra call",
-            provider.name
-          ),
-          vim.log.levels.WARN
-        )
-        return
+        return false
       end
       done = true
 
@@ -98,7 +110,39 @@ function M.sessions_for(cwd, cb)
         end)
         cb(all)
       end
+      return true
+    end
+
+    local ok, err = pcall(provider.sessions_for, cwd, function(sessions)
+      if not settle(sessions) then
+        vim.notify(
+          string.format(
+            "switchyard: provider '%s' called its sessions_for callback more than once; ignoring the extra call",
+            provider.name
+          ),
+          vim.log.levels.WARN
+        )
+      end
     end)
+
+    if not ok then
+      -- The provider raised synchronously, either before calling back at all
+      -- or after already reporting. In the latter case `done` is already
+      -- true, so `settle` below is a no-op and `pending` is not decremented
+      -- a second time. In the former case this treats the provider as
+      -- having reported zero sessions, so the aggregate still completes for
+      -- everyone else instead of hanging or never firing.
+      if settle({}) then
+        vim.notify(
+          string.format(
+            "switchyard: provider '%s' threw an error in sessions_for; treating it as zero sessions: %s",
+            provider.name,
+            tostring(err)
+          ),
+          vim.log.levels.WARN
+        )
+      end
+    end
   end
 end
 
