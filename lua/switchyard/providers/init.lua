@@ -13,6 +13,11 @@
 
 ---@class SwitchyardProvider
 ---@field name string
+--- Contract: `sessions_for` must invoke `cb` exactly once. A second invocation
+--- is ignored (with a WARN notification naming the provider) so one flaky
+--- provider cannot corrupt the aggregate result for every other provider. A
+--- provider that never calls back at all is a known, accepted limitation for
+--- v1: `M.sessions_for` will simply hang and never call its own callback.
 ---@field sessions_for fun(cwd: string, cb: fun(sessions: SwitchyardSession[]))
 ---@field resume_cmd fun(session: SwitchyardSession): string[]
 
@@ -48,7 +53,8 @@ function M.enabled()
   return registry
 end
 
---- Gather sessions from every provider for `cwd`, newest first.
+--- Gather sessions from every provider for `cwd`, newest first (ties broken
+--- by ascending `id` so the order is deterministic across calls).
 ---@param cwd string
 ---@param cb fun(sessions: SwitchyardSession[])
 function M.sessions_for(cwd, cb)
@@ -60,14 +66,35 @@ function M.sessions_for(cwd, cb)
 
   local all = {}
   for _, provider in ipairs(registry) do
+    -- One-shot guard: a provider must call its callback exactly once. If it
+    -- calls back again, ignore the extra call and warn instead of letting a
+    -- premature `pending == 0` fire the aggregate early and silently drop
+    -- every session still to come from the remaining providers.
+    local done = false
     provider.sessions_for(cwd, function(sessions)
+      if done then
+        vim.notify(
+          string.format(
+            "switchyard: provider '%s' called its sessions_for callback more than once; ignoring the extra call",
+            provider.name
+          ),
+          vim.log.levels.WARN
+        )
+        return
+      end
+      done = true
+
       for _, session in ipairs(sessions or {}) do
         all[#all + 1] = session
       end
       pending = pending - 1
       if pending == 0 then
         table.sort(all, function(a, b)
-          return (a.mtime or 0) > (b.mtime or 0)
+          local a_mtime, b_mtime = a.mtime or 0, b.mtime or 0
+          if a_mtime ~= b_mtime then
+            return a_mtime > b_mtime
+          end
+          return (a.id or "") < (b.id or "")
         end)
         cb(all)
       end

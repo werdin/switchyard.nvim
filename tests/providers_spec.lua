@@ -59,4 +59,177 @@ describe("providers registry", function()
     -- newest first
     assert.equals("2", got[1].id)
   end)
+
+  it("ignores a provider's second callback invocation and keeps every other provider's sessions", function()
+    providers.register({
+      name = "flaky",
+      sessions_for = function(_, cb)
+        cb({ { id = "1", provider = "flaky", mtime = 100 } })
+        cb({ { id = "2", provider = "flaky", mtime = 300 } }) -- must be ignored
+      end,
+      resume_cmd = function() end,
+    })
+    providers.register({
+      name = "good",
+      sessions_for = function(_, cb)
+        cb({ { id = "3", provider = "good", mtime = 200 } })
+      end,
+      resume_cmd = function() end,
+    })
+
+    local fire_count = 0
+    local got
+    providers.sessions_for("/tmp", function(s)
+      fire_count = fire_count + 1
+      got = s
+    end)
+
+    assert.equals(1, fire_count)
+    local ids = {}
+    for _, s in ipairs(got) do
+      ids[#ids + 1] = s.id
+    end
+    table.sort(ids)
+    assert.same({ "1", "3" }, ids)
+  end)
+
+  it("warns via vim.notify at WARN level naming the offending provider on a second callback", function()
+    local notified = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg, level)
+      notified[#notified + 1] = { msg = msg, level = level }
+    end
+
+    providers.register({
+      name = "flaky",
+      sessions_for = function(_, cb)
+        cb({})
+        cb({})
+      end,
+      resume_cmd = function() end,
+    })
+
+    local ok = pcall(function()
+      providers.sessions_for("/tmp", function() end)
+    end)
+    vim.notify = orig_notify
+    assert.is_true(ok)
+
+    assert.equals(1, #notified)
+    assert.equals(vim.log.levels.WARN, notified[1].level)
+    assert.matches("flaky", notified[1].msg)
+  end)
+
+  it("does not warn when every provider behaves", function()
+    local notify_count = 0
+    local orig_notify = vim.notify
+    vim.notify = function()
+      notify_count = notify_count + 1
+    end
+
+    providers.register({
+      name = "a",
+      sessions_for = function(_, cb)
+        cb({ { id = "1", provider = "a", mtime = 100 } })
+      end,
+      resume_cmd = function() end,
+    })
+
+    providers.sessions_for("/tmp", function() end)
+    vim.notify = orig_notify
+
+    assert.equals(0, notify_count)
+  end)
+
+  it("breaks ties on id ascending when mtimes are equal", function()
+    providers.register({
+      name = "x",
+      sessions_for = function(_, cb)
+        cb({
+          { id = "charlie", provider = "x", mtime = 200 },
+          { id = "delta", provider = "x", mtime = 100 },
+        })
+      end,
+      resume_cmd = function() end,
+    })
+    providers.register({
+      name = "y",
+      sessions_for = function(_, cb)
+        cb({
+          { id = "alpha", provider = "y", mtime = 200 },
+          { id = "bravo", provider = "y", mtime = 100 },
+        })
+      end,
+      resume_cmd = function() end,
+    })
+
+    local got
+    providers.sessions_for("/tmp", function(s)
+      got = s
+    end)
+
+    local ids = {}
+    for _, s in ipairs(got) do
+      ids[#ids + 1] = s.id
+    end
+    -- mtime 200 group first (alpha before charlie, ascending id), then mtime 100 group
+    assert.same({ "alpha", "charlie", "bravo", "delta" }, ids)
+  end)
+
+  it("produces a deterministic order regardless of provider registration order", function()
+    local function session(id, mtime)
+      return { id = id, provider = "z", mtime = mtime }
+    end
+
+    providers.reset()
+    providers.register({
+      name = "p1",
+      sessions_for = function(_, cb)
+        cb({ session("charlie", 200), session("delta", 100) })
+      end,
+      resume_cmd = function() end,
+    })
+    providers.register({
+      name = "p2",
+      sessions_for = function(_, cb)
+        cb({ session("alpha", 200), session("bravo", 100) })
+      end,
+      resume_cmd = function() end,
+    })
+    local got1
+    providers.sessions_for("/tmp", function(s)
+      got1 = s
+    end)
+
+    providers.reset()
+    providers.register({
+      name = "p2",
+      sessions_for = function(_, cb)
+        cb({ session("alpha", 200), session("bravo", 100) })
+      end,
+      resume_cmd = function() end,
+    })
+    providers.register({
+      name = "p1",
+      sessions_for = function(_, cb)
+        cb({ session("charlie", 200), session("delta", 100) })
+      end,
+      resume_cmd = function() end,
+    })
+    local got2
+    providers.sessions_for("/tmp", function(s)
+      got2 = s
+    end)
+
+    local function ids_of(list)
+      local ids = {}
+      for _, s in ipairs(list) do
+        ids[#ids + 1] = s.id
+      end
+      return ids
+    end
+
+    assert.same(ids_of(got1), ids_of(got2))
+    assert.same({ "alpha", "charlie", "bravo", "delta" }, ids_of(got1))
+  end)
 end)
