@@ -97,4 +97,80 @@ function M.parse_status(out)
   return status
 end
 
+--- Find the root of the repository containing `cwd`, or nil if there is none.
+---@param cwd string
+---@return string?
+function M.root(cwd)
+  local out = vim.system(
+    { "git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir" },
+    { text = true }
+  ):wait()
+  if out.code ~= 0 then
+    return nil
+  end
+  local common = vim.trim(out.stdout)
+  -- --git-common-dir points at <root>/.git for a normal checkout and at the
+  -- repository itself when bare.
+  return (common:gsub("/%.git/?$", ""))
+end
+
+--- List every worktree of the repository containing `cwd`, with git status
+--- filled in. Calls `cb` on the main loop with the completed list.
+---@param cwd string
+---@param cb fun(worktrees: SwitchyardWorktree[])
+function M.worktrees(cwd, cb)
+  vim.system({ "git", "-C", cwd, "worktree", "list", "--porcelain" }, { text = true }, function(res)
+    if res.code ~= 0 then
+      vim.schedule(function()
+        cb({})
+      end)
+      return
+    end
+
+    local worktrees = M.parse_worktree_list(res.stdout or "")
+    local pending = #worktrees
+
+    if pending == 0 then
+      vim.schedule(function()
+        cb({})
+      end)
+      return
+    end
+
+    for _, wt in ipairs(worktrees) do
+      if wt.bare then
+        wt.dirty = 0
+        pending = pending - 1
+        if pending == 0 then
+          vim.schedule(function()
+            cb(worktrees)
+          end)
+        end
+      else
+        vim.system(
+          { "git", "-C", wt.path, "status", "--porcelain=v2", "--branch" },
+          { text = true },
+          function(sres)
+            if sres.code == 0 then
+              local st = M.parse_status(sres.stdout or "")
+              wt.dirty = st.dirty
+              wt.ahead = st.ahead
+              wt.behind = st.behind
+              wt.upstream = st.upstream
+            else
+              wt.dirty = 0
+            end
+            pending = pending - 1
+            if pending == 0 then
+              vim.schedule(function()
+                cb(worktrees)
+              end)
+            end
+          end
+        )
+      end
+    end
+  end)
+end
+
 return M
