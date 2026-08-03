@@ -18,9 +18,6 @@ local config = vim.deepcopy(defaults)
 ---@param opts SwitchyardClaudeConfig?
 function M.setup(opts)
   config = vim.tbl_deep_extend("force", vim.deepcopy(defaults), opts or {})
-  if opts and opts.cmd then
-    config.cmd = opts.cmd -- replace outright, do not merge list elements
-  end
 end
 
 --- Root of Claude Code's per-project session storage.
@@ -281,9 +278,16 @@ function M.hydrate(session)
   end
 
   -- Copy onto the caller's record so identity is preserved for anything
-  -- already holding a reference to the stub.
+  -- already holding a reference to the stub. `mtime` is deliberately
+  -- excluded: it means "the value observed when the folder was listed" and
+  -- is what sessions_for's sort order was built from. parse_session's own
+  -- mtime comes from an independent, later fs_stat call, so copying it here
+  -- would let a partially hydrated list carry two different provenances
+  -- under one field name with nothing marking which is which.
   for key, value in pairs(cached.session) do
-    session[key] = value
+    if key ~= "mtime" then
+      session[key] = value
+    end
   end
   return session
 end

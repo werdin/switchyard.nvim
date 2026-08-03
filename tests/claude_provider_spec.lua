@@ -149,4 +149,41 @@ describe("claude.hydrate", function()
     end)
     assert.is_nil(session.title)
   end)
+
+  it("does not overwrite the stub's mtime with the file's own mtime", function()
+    -- mtime means "the value observed when sessions_for listed the folder";
+    -- that is what the picker's sort order was built from. parse_session
+    -- stats the file again independently and can come back with a different
+    -- value, so hydrate must not let that leak into the field the caller is
+    -- using as a sort key.
+    local sentinel = 424242
+    local session = { id = "s1", provider = "claude", path = dir .. "/s1.jsonl", mtime = sentinel }
+    claude.hydrate(session)
+    assert.equals(sentinel, session.mtime)
+    -- Sanity check that hydration still happened and the sentinel survives
+    -- for a reason other than "nothing was read".
+    assert.equals("Add refund type to order widget", session.title)
+  end)
+
+  it("re-reads a file whose mtime and size have changed, invalidating the cache", function()
+    local path = dir .. "/s1.jsonl"
+
+    local first = { id = "s1", provider = "claude", path = path, mtime = 0 }
+    claude.hydrate(first)
+    assert.equals("Add refund type to order widget", first.title)
+
+    -- Rewrite with different content (a different aiTitle, different size)
+    -- and push the mtime forward so a filesystem with 1s mtime resolution
+    -- cannot mask the change even if the rewrite happens within the same
+    -- second as the first read.
+    vim.fn.writefile({
+      '{"type":"ai-title","aiTitle":"Completely different title","sessionId":"xyz"}',
+    }, path)
+    local stat = vim.uv.fs_stat(path)
+    vim.uv.fs_utime(path, stat.mtime.sec + 10, stat.mtime.sec + 10)
+
+    local second = { id = "s1", provider = "claude", path = path, mtime = 0 }
+    claude.hydrate(second)
+    assert.equals("Completely different title", second.title)
+  end)
 end)
