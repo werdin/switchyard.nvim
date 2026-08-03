@@ -63,32 +63,34 @@ end
 ---@field detached boolean
 
 --- Parse the output of `git status --porcelain=v2 --branch`.
---- Lines starting with "#" are headers; every other line is one changed path.
+--- Lines starting with "#" are headers; every other line is one changed entry
+--- (a rename is a single line describing two paths, but still one entry).
 ---@param out string
 ---@return SwitchyardStatus
 function M.parse_status(out)
   local status = { dirty = 0, detached = false }
 
   for line in (out .. "\n"):gmatch("([^\n]*)\n") do
-    if line == "" then -- luacheck: ignore
-    elseif line:sub(1, 1) == "#" then
-      local head = line:match("^# branch%.head (.+)$")
-      local upstream = line:match("^# branch%.upstream (.+)$")
-      local ahead, behind = line:match("^# branch%.ab %+(%d+) %-(%d+)$")
-      if head then
-        if head == "(detached)" then
-          status.detached = true
-        else
-          status.branch = head
+    if line ~= "" then
+      if line:sub(1, 1) == "#" then
+        local head = line:match("^# branch%.head (.+)$")
+        local upstream = line:match("^# branch%.upstream (.+)$")
+        local ahead, behind = line:match("^# branch%.ab %+(%d+) %-(%d+)$")
+        if head then
+          if head == "(detached)" then
+            status.detached = true
+          else
+            status.branch = head
+          end
+        elseif upstream then
+          status.upstream = upstream
+        elseif ahead then
+          status.ahead = tonumber(ahead)
+          status.behind = tonumber(behind)
         end
-      elseif upstream then
-        status.upstream = upstream
-      elseif ahead then
-        status.ahead = tonumber(ahead)
-        status.behind = tonumber(behind)
+      else
+        status.dirty = status.dirty + 1
       end
-    else
-      status.dirty = status.dirty + 1
     end
   end
 
