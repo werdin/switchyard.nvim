@@ -97,80 +97,126 @@ function M.parse_status(out)
   return status
 end
 
+--- Strip a trailing "/.git" (with or without a trailing slash) from a
+--- `--git-common-dir` value, turning it into the worktree root. Paths that do
+--- not end in "/.git" are returned unchanged -- this covers bare repositories
+--- (whose common-dir *is* the repository) and, incidentally, a submodule's
+--- `.git/modules/<name>` metadata directory (see the caveat on `M.root`).
+---@param path string
+---@return string
+function M.strip_git_dir_suffix(path)
+  return (path:gsub("/%.git/?$", ""))
+end
+
 --- Find the root of the repository containing `cwd`, or nil if there is none.
+---
+--- Returns the *main* worktree's root even when `cwd` is inside a linked
+--- worktree: `--git-common-dir` always resolves to the main repository's
+--- shared git dir, and that is what Tasks 13/14 want (they operate on the
+--- main repo, not the linked worktree `cwd` happens to be in).
+---
+--- Known limitation: called from inside a **submodule**, this returns the
+--- submodule's metadata directory under the superproject
+--- (`<super>/.git/modules/<name>`), not a working-tree path, because that
+--- path does not end in `/.git` and `strip_git_dir_suffix` is a no-op on it.
+--- Submodules combined with worktrees are out of scope for v1.
 ---@param cwd string
 ---@return string?
 function M.root(cwd)
-  local out = vim.system(
-    { "git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir" },
-    { text = true }
-  ):wait()
-  if out.code ~= 0 then
+  local ok, out = pcall(function()
+    return vim.system(
+      { "git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir" },
+      { text = true }
+    ):wait()
+  end)
+  if not ok or out.code ~= 0 then
     return nil
   end
-  local common = vim.trim(out.stdout)
-  -- --git-common-dir points at <root>/.git for a normal checkout and at the
-  -- repository itself when bare.
-  return (common:gsub("/%.git/?$", ""))
+  return M.strip_git_dir_suffix(vim.trim(out.stdout))
 end
 
 --- List every worktree of the repository containing `cwd`, with git status
---- filled in. Calls `cb` on the main loop with the completed list.
+--- filled in. Calls `cb` on the main loop with the completed list exactly
+--- once -- including when `git` cannot be spawned at all (for example, it is
+--- missing from PATH), in which case `cb` receives an empty list.
 ---@param cwd string
 ---@param cb fun(worktrees: SwitchyardWorktree[])
 function M.worktrees(cwd, cb)
-  vim.system({ "git", "-C", cwd, "worktree", "list", "--porcelain" }, { text = true }, function(res)
-    if res.code ~= 0 then
-      vim.schedule(function()
-        cb({})
-      end)
-      return
-    end
+  local spawned = pcall(
+    vim.system,
+    { "git", "-C", cwd, "worktree", "list", "--porcelain" },
+    { text = true },
+    function(res)
+      if res.code ~= 0 then
+        vim.schedule(function()
+          cb({})
+        end)
+        return
+      end
 
-    local worktrees = M.parse_worktree_list(res.stdout or "")
-    local pending = #worktrees
+      local worktrees = M.parse_worktree_list(res.stdout or "")
+      local pending = #worktrees
 
-    if pending == 0 then
-      vim.schedule(function()
-        cb({})
-      end)
-      return
-    end
+      if pending == 0 then
+        vim.schedule(function()
+          cb({})
+        end)
+        return
+      end
 
-    for _, wt in ipairs(worktrees) do
-      if wt.bare then
-        wt.dirty = 0
+      local function settle()
         pending = pending - 1
         if pending == 0 then
           vim.schedule(function()
             cb(worktrees)
           end)
         end
-      else
-        vim.system(
-          { "git", "-C", wt.path, "status", "--porcelain=v2", "--branch" },
-          { text = true },
-          function(sres)
-            if sres.code == 0 then
-              local st = M.parse_status(sres.stdout or "")
-              wt.dirty = st.dirty
-              wt.ahead = st.ahead
-              wt.behind = st.behind
-              wt.upstream = st.upstream
-            else
-              wt.dirty = 0
+      end
+
+      for _, wt in ipairs(worktrees) do
+        if wt.bare then
+          -- A bare worktree genuinely has no working tree, so "0 changes" is
+          -- a known-correct value here -- unlike the failure cases below,
+          -- this is not standing in for "could not determine".
+          wt.dirty = 0
+          settle()
+        else
+          local status_spawned = pcall(
+            vim.system,
+            { "git", "-C", wt.path, "status", "--porcelain=v2", "--branch" },
+            { text = true },
+            function(sres)
+              if sres.code == 0 then
+                local st = M.parse_status(sres.stdout or "")
+                wt.dirty = st.dirty
+                wt.ahead = st.ahead
+                wt.behind = st.behind
+                wt.upstream = st.upstream
+              end
+              -- else: status could not be read (for example the worktree
+              -- directory was deleted from disk / is prunable). Leave dirty,
+              -- ahead, behind and upstream as nil rather than a dishonest 0,
+              -- so callers can render "unknown" instead of mistaking it for
+              -- "confirmed clean".
+              settle()
             end
-            pending = pending - 1
-            if pending == 0 then
-              vim.schedule(function()
-                cb(worktrees)
-              end)
-            end
+          )
+
+          if not status_spawned then
+            -- git could not be spawned at all for this worktree's status --
+            -- same "unknown" outcome as a non-zero exit above.
+            settle()
           end
-        )
+        end
       end
     end
-  end)
+  )
+
+  if not spawned then
+    vim.schedule(function()
+      cb({})
+    end)
+  end
 end
 
 return M
