@@ -40,6 +40,29 @@ local function confirm_dirty()
   return false
 end
 
+--- Whether the current workspace has anything worth persisting.
+--- persistence.nvim's own VimLeavePre autocmd skips saving when there is
+--- nothing open, via its `need` option. Calling persistence.save() directly
+--- (as M.to does) bypasses that check, so we have to replicate the guard
+--- here ourselves — otherwise saving from an empty workspace (e.g. right
+--- after landing on the post-wipe scratch buffer) would overwrite a
+--- previously good session for this directory with an empty one. Do not
+--- remove this as "redundant": without it, save() is unconditional.
+---@return boolean
+local function has_saveable_buffer()
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if
+      vim.api.nvim_buf_is_loaded(buf)
+      and vim.fn.buflisted(buf) == 1
+      and vim.bo[buf].buftype == ""
+      and vim.api.nvim_buf_get_name(buf) ~= ""
+    then
+      return true
+    end
+  end
+  return false
+end
+
 --- Close every buffer so no path from the previous worktree survives.
 local function wipe_buffers()
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
@@ -67,6 +90,15 @@ local function refresh_file_tree(path)
   end
 end
 
+--- Resolve symlinks so two paths that name the same real directory compare
+--- equal. Falls back to the raw (non-resolved) path when the target does
+--- not exist, since fs_realpath returns nil in that case.
+---@param path string
+---@return string
+local function real_path(path)
+  return vim.uv.fs_realpath(path) or vim.fn.fnamemodify(path, ":p")
+end
+
 --- Replace the entire workspace with the one rooted at `path`.
 --- persistence.nvim derives its session filename from getcwd() on every call,
 --- so saving before the cd and loading after it gives one session per worktree
@@ -79,7 +111,7 @@ function M.to(path)
     return false
   end
 
-  if vim.fn.fnamemodify(path, ":p") == vim.fn.fnamemodify(vim.fn.getcwd(), ":p") then
+  if real_path(path) == real_path(vim.fn.getcwd()) then
     return true -- already there
   end
 
@@ -90,12 +122,21 @@ function M.to(path)
   vim.api.nvim_exec_autocmds("User", { pattern = "SwitchyardLeavePre" })
 
   local persistence_ok, persistence = pcall(require, "persistence")
-  if persistence_ok then
+  if persistence_ok and has_saveable_buffer() then
     pcall(persistence.save)
   end
 
+  -- cd first, while every old buffer is still intact: if this fails (e.g. a
+  -- directory that exists but cannot be entered), bail out before anything
+  -- destructive happens. The only side effect so far is a correctly-saved
+  -- session for the directory we are still sitting in, which is harmless.
+  local cd_ok, cd_err = pcall(vim.cmd.cd, vim.fn.fnameescape(path))
+  if not cd_ok then
+    vim.notify("switchyard: failed to cd into " .. path .. ": " .. tostring(cd_err), vim.log.levels.ERROR)
+    return false
+  end
+
   wipe_buffers()
-  vim.cmd.cd(vim.fn.fnameescape(path))
 
   if persistence_ok then
     pcall(persistence.load)
