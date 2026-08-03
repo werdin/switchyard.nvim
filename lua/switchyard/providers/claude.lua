@@ -12,26 +12,39 @@ function M.slug(cwd)
   return (path:gsub("[/.]", "-"))
 end
 
---- Convert an ISO-8601 timestamp into a comparable epoch value.
---- Claude writes UTC timestamps such as "2026-07-27T17:02:02.945Z".
---- os.time reads the table as local time, so the result is offset from true
---- UTC -- harmless here because the value is only ever used as the difference
---- between two timestamps parsed the same way, where the offset cancels.
+--- Number of days since the Unix epoch (1970-01-01) for a civil calendar
+--- date, via Howard Hinnant's days_from_civil algorithm. Pure integer
+--- arithmetic -- no timezone, DST, or C library calendar function involved.
+---@param y integer
+---@param m integer
+---@param d integer
+---@return integer
+local function days_from_civil(y, m, d)
+  y = (m <= 2) and (y - 1) or y
+  local era = math.floor((y >= 0 and y or (y - 399)) / 400)
+  local yoe = y - era * 400 -- [0, 399]
+  local mp = (m + 9) % 12 -- Mar = 0 .. Feb = 11
+  local doy = math.floor((153 * mp + 2) / 5) + d - 1 -- [0, 365]
+  local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy -- [0, 146096]
+  return era * 146097 + doe - 719468
+end
+
+--- Convert an ISO-8601 UTC timestamp into a true Unix epoch value.
+--- Claude writes UTC timestamps such as "2026-07-27T17:02:02.945Z". The
+--- epoch is computed arithmetically from the date/time components instead
+--- of routing them through os.time (which interprets the fields as *local*
+--- time): that would make the result wrong by the local UTC offset whenever
+--- two such timestamps straddle a DST transition on the machine running
+--- Neovim. This function never touches the machine's timezone or DST rules.
 ---@param iso string
 ---@return integer?
-local function iso_to_epoch(iso)
+function M.iso_to_epoch(iso)
   local y, mo, d, h, mi, s = iso:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
   if not y then
     return nil
   end
-  return os.time({
-    year = tonumber(y),
-    month = tonumber(mo),
-    day = tonumber(d),
-    hour = tonumber(h),
-    min = tonumber(mi),
-    sec = tonumber(s),
-  })
+  local days = days_from_civil(tonumber(y), tonumber(mo), tonumber(d))
+  return days * 86400 + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(s)
 end
 
 --- Extract plain text from a message content field, which is either a string
@@ -106,7 +119,7 @@ function M.parse_session(path)
       local ok, obj = pcall(vim.json.decode, line)
       if ok and obj.type == "system" then
         session.version = obj.version or session.version
-        local ts = obj.timestamp and iso_to_epoch(obj.timestamp)
+        local ts = obj.timestamp and M.iso_to_epoch(obj.timestamp)
         if ts then
           first_ts = first_ts or ts
           last_ts = ts
