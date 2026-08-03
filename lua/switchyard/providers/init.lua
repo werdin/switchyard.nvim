@@ -20,6 +20,7 @@
 --- v1: `M.sessions_for` will simply hang and never call its own callback.
 ---@field sessions_for fun(cwd: string, cb: fun(sessions: SwitchyardSession[]))
 ---@field resume_cmd fun(session: SwitchyardSession): string[]
+---@field hydrate fun(session: SwitchyardSession): SwitchyardSession
 
 local M = {}
 
@@ -33,6 +34,7 @@ function M.register(provider)
   assert(type(provider.name) == "string", "provider.name must be a string")
   assert(type(provider.sessions_for) == "function", "provider.sessions_for must be a function")
   assert(type(provider.resume_cmd) == "function", "provider.resume_cmd must be a function")
+  assert(type(provider.hydrate) == "function", "provider.hydrate must be a function")
 
   for i, existing in ipairs(registry) do
     if existing.name == provider.name then
@@ -66,6 +68,28 @@ function M.find(name)
     end
   end
   return nil
+end
+
+--- Fill in a session's descriptive fields via its own provider.
+--- Sessions arrive from `sessions_for` carrying only id/path/mtime, because
+--- reading them all eagerly is far too slow; callers hydrate what they show.
+--- Returns the session unchanged if its provider is gone or has no hydrate.
+---@param session SwitchyardSession
+---@return SwitchyardSession
+function M.hydrate(session)
+  local provider = M.find(session.provider)
+  if not provider or not provider.hydrate then
+    return session
+  end
+  local ok, result = pcall(provider.hydrate, session)
+  if not ok then
+    vim.notify(
+      ("switchyard: provider '%s' failed to hydrate a session: %s"):format(session.provider, result),
+      vim.log.levels.WARN
+    )
+    return session
+  end
+  return result or session
 end
 
 --- Gather sessions from every provider for `cwd`, newest first (ties broken

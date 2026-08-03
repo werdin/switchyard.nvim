@@ -10,8 +10,8 @@ describe("providers registry", function()
   end)
 
   it("returns registered providers in registration order", function()
-    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end })
-    providers.register({ name = "b", sessions_for = function() end, resume_cmd = function() end })
+    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end })
+    providers.register({ name = "b", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end })
     local names = {}
     for _, p in ipairs(providers.enabled()) do
       names[#names + 1] = p.name
@@ -20,8 +20,8 @@ describe("providers registry", function()
   end)
 
   it("replaces a provider registered twice under the same name", function()
-    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end })
-    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end })
+    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end })
+    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end })
     assert.equals(1, #providers.enabled())
   end)
 
@@ -39,7 +39,33 @@ describe("providers registry", function()
 
   it("rejects a provider whose resume_cmd is not a function", function()
     assert.has_error(function()
-      providers.register({ name = "broken", sessions_for = function() end, resume_cmd = "not-a-function" })
+      providers.register({
+        name = "broken",
+        sessions_for = function() end,
+        resume_cmd = "not-a-function",
+        hydrate = function() end,
+      })
+    end)
+  end)
+
+  it("rejects a provider missing hydrate", function()
+    assert.has_error(function()
+      providers.register({
+        name = "broken",
+        sessions_for = function() end,
+        resume_cmd = function() end,
+      })
+    end)
+  end)
+
+  it("rejects a provider whose hydrate is not a function", function()
+    assert.has_error(function()
+      providers.register({
+        name = "broken",
+        sessions_for = function() end,
+        resume_cmd = function() end,
+        hydrate = "not-a-function",
+      })
     end)
   end)
 
@@ -50,6 +76,7 @@ describe("providers registry", function()
         cb({ { id = "1", provider = "a", mtime = 100 } })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     providers.register({
       name = "b",
@@ -57,6 +84,7 @@ describe("providers registry", function()
         cb({ { id = "2", provider = "b", mtime = 200 } })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
 
     local got
@@ -80,6 +108,7 @@ describe("providers registry", function()
         cb({ { id = "2", provider = "flaky", mtime = 300 } }) -- must be ignored
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     providers.register({
       name = "good",
@@ -87,6 +116,7 @@ describe("providers registry", function()
         cb({ { id = "3", provider = "good", mtime = 200 } })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
 
     local fire_count = 0
@@ -119,6 +149,7 @@ describe("providers registry", function()
         cb({})
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
 
     local ok = pcall(function()
@@ -145,6 +176,7 @@ describe("providers registry", function()
         cb({ { id = "1", provider = "a", mtime = 100 } })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
 
     providers.sessions_for("/tmp", function() end)
@@ -163,6 +195,7 @@ describe("providers registry", function()
         })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     providers.register({
       name = "y",
@@ -173,6 +206,7 @@ describe("providers registry", function()
         })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
 
     local got
@@ -200,6 +234,7 @@ describe("providers registry", function()
         cb({ session("charlie", 200), session("delta", 100) })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     providers.register({
       name = "p2",
@@ -207,6 +242,7 @@ describe("providers registry", function()
         cb({ session("alpha", 200), session("bravo", 100) })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     local got1
     providers.sessions_for("/tmp", function(s)
@@ -220,6 +256,7 @@ describe("providers registry", function()
         cb({ session("alpha", 200), session("bravo", 100) })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     providers.register({
       name = "p1",
@@ -227,6 +264,7 @@ describe("providers registry", function()
         cb({ session("charlie", 200), session("delta", 100) })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     local got2
     providers.sessions_for("/tmp", function(s)
@@ -252,6 +290,7 @@ describe("providers registry", function()
         error("boom exploded")
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     providers.register({
       name = "good",
@@ -259,6 +298,7 @@ describe("providers registry", function()
         cb({ { id = "1", provider = "good", mtime = 100 } })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
 
     local notified = {}
@@ -295,6 +335,7 @@ describe("providers registry", function()
         error("boom after reporting")
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
     providers.register({
       name = "good",
@@ -302,6 +343,7 @@ describe("providers registry", function()
         cb({ { id = "2", provider = "good", mtime = 200 } })
       end,
       resume_cmd = function() end,
+      hydrate = function() end,
     })
 
     local fire_count = 0
@@ -324,12 +366,72 @@ describe("providers registry", function()
   end)
 
   it("finds a registered provider by name", function()
-    local p = { name = "a", sessions_for = function() end, resume_cmd = function() end }
+    local p = { name = "a", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end }
     providers.register(p)
     assert.equals(p, providers.find("a"))
   end)
 
   it("returns nil from find() when no provider matches the name", function()
     assert.is_nil(providers.find("missing"))
+  end)
+
+  it("dispatches hydrate to the session's own provider", function()
+    providers.register({
+      name = "a",
+      sessions_for = function() end,
+      resume_cmd = function() end,
+      hydrate = function(s)
+        s.title = "hydrated by a"
+        return s
+      end,
+    })
+    providers.register({
+      name = "b",
+      sessions_for = function() end,
+      resume_cmd = function() end,
+      hydrate = function(s)
+        s.title = "hydrated by b"
+        return s
+      end,
+    })
+
+    local session = { id = "1", provider = "b" }
+    providers.hydrate(session)
+
+    assert.equals("hydrated by b", session.title)
+  end)
+
+  it("returns the session untouched when its provider is unknown", function()
+    local session = { id = "1", provider = "ghost" }
+    local result = providers.hydrate(session)
+    assert.equals(session, result)
+    assert.is_nil(session.title)
+  end)
+
+  it("warns via vim.notify instead of propagating when hydrate throws", function()
+    providers.register({
+      name = "boom",
+      sessions_for = function() end,
+      resume_cmd = function() end,
+      hydrate = function()
+        error("hydrate exploded")
+      end,
+    })
+
+    local notified = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg, level)
+      notified[#notified + 1] = { msg = msg, level = level }
+    end
+
+    local session = { id = "1", provider = "boom" }
+    local ok, result = pcall(providers.hydrate, session)
+    vim.notify = orig_notify
+
+    assert.is_true(ok, "providers.hydrate must not raise even though the provider's hydrate throws")
+    assert.equals(session, result)
+    assert.equals(1, #notified)
+    assert.equals(vim.log.levels.WARN, notified[1].level)
+    assert.matches("boom", notified[1].msg)
   end)
 end)

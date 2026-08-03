@@ -2,6 +2,43 @@ local M = {}
 
 M.name = "claude"
 
+---@class SwitchyardClaudeConfig
+---@field cmd string[]         base command used to launch the agent
+---@field projects_dir string? override for the session storage root, for tests
+
+---@type SwitchyardClaudeConfig
+local defaults = { cmd = { "claude" } }
+
+---@type SwitchyardClaudeConfig
+local config = vim.deepcopy(defaults)
+
+--- Apply configuration to this provider. Every call starts from the defaults,
+--- so a field left out of `opts` is reset rather than carried over -- that is
+--- what lets a test drop its temporary projects_dir again.
+---@param opts SwitchyardClaudeConfig?
+function M.setup(opts)
+  config = vim.tbl_deep_extend("force", vim.deepcopy(defaults), opts or {})
+  if opts and opts.cmd then
+    config.cmd = opts.cmd -- replace outright, do not merge list elements
+  end
+end
+
+--- Root of Claude Code's per-project session storage.
+---@return string
+function M.projects_dir()
+  return config.projects_dir or vim.fn.expand("~/.claude/projects")
+end
+
+--- Build the shell command that resumes a session.
+---@param session SwitchyardSession
+---@return string[]
+function M.resume_cmd(session)
+  local cmd = vim.deepcopy(config.cmd)
+  cmd[#cmd + 1] = "--resume"
+  cmd[#cmd + 1] = session.id
+  return cmd
+end
+
 --- Convert an absolute working directory into Claude's project folder name.
 --- Both "/" and "." become "-", which is why a path containing ".claude"
 --- produces a double dash. A rule that only replaces "/" is wrong.
@@ -161,6 +198,93 @@ function M.parse_session(path)
     session.duration_sec = last_ts - first_ts
   end
 
+  return session
+end
+
+-- Hydrated sessions keyed by file path, remembering the mtime and size they
+-- were parsed at so a file that has grown is re-read and one that has not is
+-- served from memory.
+local cache = {}
+
+--- List the sessions recorded for `cwd`, newest first, **without reading any
+--- of them**. Only the directory listing and each file's stat are touched, so
+--- this stays fast no matter how much history a project has accumulated.
+---
+--- The returned records carry only `id`, `provider`, `path` and `mtime`; every
+--- descriptive field is nil until `M.hydrate` fills it in. That split exists
+--- because session files are large -- a single real project folder here holds
+--- 125 files totalling 72 MB, which takes about 180 ms to parse. Doing that for
+--- every worktree before the picker opens froze the UI for a third of a second.
+---
+--- The folder name is the source of truth; the cwd recorded inside a session
+--- file can be stale when the session moved into a worktree mid-conversation.
+---@param cwd string
+---@param cb fun(sessions: SwitchyardSession[])
+function M.sessions_for(cwd, cb)
+  local dir = M.projects_dir() .. "/" .. M.slug(cwd)
+
+  local handle = vim.uv.fs_scandir(dir)
+  if not handle then
+    cb({})
+    return
+  end
+
+  local sessions = {}
+  while true do
+    local name, kind = vim.uv.fs_scandir_next(handle)
+    if not name then
+      break
+    end
+    if kind ~= "directory" and name:sub(-6) == ".jsonl" then
+      local path = dir .. "/" .. name
+      local stat = vim.uv.fs_stat(path)
+      if stat then
+        sessions[#sessions + 1] = {
+          id = name:sub(1, -7),
+          provider = M.name,
+          path = path,
+          mtime = stat.mtime.sec,
+        }
+      end
+    end
+  end
+
+  table.sort(sessions, function(a, b)
+    if a.mtime ~= b.mtime then
+      return a.mtime > b.mtime
+    end
+    return a.id < b.id
+  end)
+
+  cb(sessions)
+end
+
+--- Fill in a session's descriptive fields by reading its file, and return it.
+--- Cheap to call repeatedly: results are cached per path until the file's
+--- mtime or size changes. Callers hydrate only what they are about to show.
+---@param session SwitchyardSession
+---@return SwitchyardSession
+function M.hydrate(session)
+  local stat = vim.uv.fs_stat(session.path)
+  if not stat then
+    return session
+  end
+
+  local cached = cache[session.path]
+  if not (cached and cached.mtime == stat.mtime.sec and cached.size == stat.size) then
+    local parsed = M.parse_session(session.path)
+    if not parsed then
+      return session
+    end
+    cached = { mtime = stat.mtime.sec, size = stat.size, session = parsed }
+    cache[session.path] = cached
+  end
+
+  -- Copy onto the caller's record so identity is preserved for anything
+  -- already holding a reference to the stub.
+  for key, value in pairs(cached.session) do
+    session[key] = value
+  end
   return session
 end
 
