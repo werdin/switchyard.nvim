@@ -1,4 +1,5 @@
 local git = require("switchyard.git")
+local path = require("switchyard.path")
 local switch = require("switchyard.switch")
 
 local M = {}
@@ -137,8 +138,9 @@ function M.delete(wt)
       return
     end
 
-    -- Leave the worktree before removing it, otherwise the cwd disappears.
-    if vim.fn.fnamemodify(vim.fn.getcwd(), ":p") == vim.fn.fnamemodify(wt.path, ":p") then
+    -- Leave the worktree before removing it, otherwise the cwd disappears --
+    -- including when cwd is merely a subdirectory of it, not just its root.
+    if path.contains(wt.path, vim.fn.getcwd()) then
       if not switch.to(root) then
         return
       end
