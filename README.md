@@ -1,6 +1,11 @@
 # switchyard.nvim
 
-[![ci](https://github.com/vwm/switchyard.nvim/actions/workflows/ci.yml/badge.svg)](https://github.com/vwm/switchyard.nvim/actions/workflows/ci.yml)
+[![ci](https://github.com/werdin/switchyard.nvim/actions/workflows/ci.yml/badge.svg)](https://github.com/werdin/switchyard.nvim/actions/workflows/ci.yml)
+[![Neovim](https://img.shields.io/badge/Neovim-0.10+-57A143?logo=neovim&logoColor=white)](https://neovim.io)
+[![Lua](https://img.shields.io/badge/Lua-2C2D72?logo=lua&logoColor=white)](https://www.lua.org)
+[![git worktree](https://img.shields.io/badge/git-worktree-F05032?logo=git&logoColor=white)](https://git-scm.com/docs/git-worktree)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-sessions-D97757?logo=claude&logoColor=white)](https://claude.com/claude-code)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Git worktrees and AI coding sessions in one picker for Neovim.
 
@@ -22,7 +27,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 
 ```lua
 {
-  "vwm/switchyard.nvim",
+  "werdin/switchyard.nvim",
   dependencies = { "folke/snacks.nvim", "folke/persistence.nvim" },
   opts = {
     worktree_dir = ".claude/worktrees",

@@ -46,7 +46,7 @@ Run |:checkhealth| switchyard to verify all of this.
 With lazy.nvim: >lua
 
     {
-      "vwm/switchyard.nvim",
+      "werdin/switchyard.nvim",
       dependencies = { "folke/snacks.nvim", "folke/persistence.nvim" },
       opts = {
         worktree_dir = ".claude/worktrees",
