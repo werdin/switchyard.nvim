@@ -197,13 +197,7 @@ function M.worktrees(opts)
         switchyard_delete = function(picker, item)
           if item then
             picker:close()
-            -- TODO(task-14): drop this pcall guard once actions.lua exists.
-            local ok, actions = pcall(require, "switchyard.actions")
-            if ok then
-              actions.delete(item.worktree)
-            else
-              vim.notify("switchyard: delete action not implemented yet", vim.log.levels.WARN)
-            end
+            require("switchyard.actions").delete(item.worktree)
           end
         end,
         switchyard_yank = function(_, item)
