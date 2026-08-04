@@ -41,3 +41,54 @@ describe("picker.status_text", function()
     assert.equals("status unknown", picker.status_text({ dirty = nil, ahead = 1, behind = 1 }))
   end)
 end)
+
+describe("picker.current_worktree", function()
+  local MAIN = { path = "/repo" }
+  local NESTED = { path = "/repo/.claude/worktrees/feat-x" }
+  local SIBLING = { path = "/repo/feature-x" }
+  local worktrees = { MAIN, NESTED, SIBLING }
+
+  it("matches a cwd exactly equal to a worktree root", function()
+    assert.equals(MAIN, picker.current_worktree(worktrees, "/repo"))
+  end)
+
+  it("matches a cwd in a subdirectory of the main worktree, no nested worktree involved", function()
+    assert.equals(MAIN, picker.current_worktree(worktrees, "/repo/src/lib"))
+  end)
+
+  it(
+    "picks the nested .claude/worktrees/<branch> worktree over the main one when cwd is inside it",
+    function()
+      -- Nested worktrees live physically inside the main worktree's directory,
+      -- so a naive prefix test would match both. Only the longest match --
+      -- the nested one -- is the worktree the cursor is actually in.
+      local result = picker.current_worktree(worktrees, "/repo/.claude/worktrees/feat-x/src")
+      assert.equals(NESTED, result)
+      assert.is_not.equals(MAIN, result)
+    end
+  )
+
+  it("does not treat a sibling with a shared string prefix as a match", function()
+    -- "/repo/feat" must not be considered inside "/repo/feature-x": this is
+    -- exactly the trap a raw string-prefix comparison (rather than a
+    -- segment-aware one) would fall into.
+    local result = picker.current_worktree(worktrees, "/repo/feature-x/nested")
+    assert.equals(SIBLING, result)
+    assert.is_not.equals(MAIN, result)
+  end)
+
+  it("matches nothing when cwd is outside every worktree", function()
+    assert.is_nil(picker.current_worktree(worktrees, "/elsewhere"))
+  end)
+
+  it("is not fooled by a sibling directory that merely shares a path prefix with no separator", function()
+    -- "/repo/feat" itself (not a subdirectory of any worktree) must not match
+    -- MAIN's "/repo" purely because "/repo/feat" starts with "/repo" as raw
+    -- text; it does when segmented ("/repo/feat/" starts with "/repo/").
+    assert.equals(MAIN, picker.current_worktree(worktrees, "/repo/feat"))
+  end)
+
+  it("tolerates a trailing slash on cwd", function()
+    assert.equals(NESTED, picker.current_worktree(worktrees, "/repo/.claude/worktrees/feat-x/"))
+  end)
+end)

@@ -35,6 +35,38 @@ function M.status_text(wt)
   return table.concat(parts, " ")
 end
 
+--- Normalize a path for segment-wise comparison: strip any trailing
+--- slash(es), then add back exactly one. Comparing two paths this way (with
+--- both sides carrying a trailing separator) is what stops "/repo/feat" from
+--- being mistaken for a prefix of "/repo/feature-x" -- a raw string-prefix
+--- check would pass that, since "/repo/feat" literally starts "/repo/feat...".
+---@param path string
+---@return string
+local function with_trailing_sep(path)
+  return (path:gsub("/+$", "")) .. "/"
+end
+
+--- Pick which worktree the cursor is currently inside, for the "you are
+--- here" marker. Worktrees created under `.claude/worktrees/<branch>` live
+--- physically inside the main worktree's directory, so cwd can legitimately
+--- match more than one worktree's path at once; the longest match is the one
+--- that actually contains cwd most specifically, so that wins.
+---@param worktrees SwitchyardWorktree[]
+---@param cwd string
+---@return SwitchyardWorktree?
+function M.current_worktree(worktrees, cwd)
+  local cwd_sep = with_trailing_sep(cwd)
+  local best, best_len = nil, -1
+  for _, wt in ipairs(worktrees) do
+    local wt_sep = with_trailing_sep(wt.path)
+    if cwd_sep:sub(1, #wt_sep) == wt_sep and #wt_sep > best_len then
+      best = wt
+      best_len = #wt_sep
+    end
+  end
+  return best
+end
+
 --- Build picker items from the worktrees of the repository at `cwd`.
 ---@param cwd string
 ---@param cb fun(items: table[])
@@ -84,13 +116,22 @@ function M.worktrees(opts)
       return
     end
 
+    -- Computed once here, not re-derived inside `format` -- snacks calls
+    -- `format` per item on every redraw, and cwd/worktree membership does not
+    -- change while the picker is open.
+    local worktrees = {}
+    for i, item in ipairs(items) do
+      worktrees[i] = item.worktree
+    end
+    local current = M.current_worktree(worktrees, vim.fn.getcwd())
+
     Snacks.picker({
       title = "Worktrees",
       items = items,
       format = function(item)
         local wt = item.worktree
         local ret = {}
-        ret[#ret + 1] = { wt.path == vim.fn.getcwd() and "● " or "  ", "SnacksPickerIdx" }
+        ret[#ret + 1] = { wt == current and "● " or "  ", "SnacksPickerIdx" }
         ret[#ret + 1] = { wt.branch or "(detached)", "SnacksPickerGitBranch" }
         ret[#ret + 1] = { " " }
         ret[#ret + 1] =
