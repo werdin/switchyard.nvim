@@ -1,0 +1,3 @@
+{"type":"system","cwd":"/home/werdin/repo","gitBranch":"main","sessionId":"def","timestamp":"2026-08-01T10:00:00.000Z","version":"2.1.214"}
+{"type":"user","sessionId":"def","message":{"role":"user","content":"what does this function do?"}}
+{"type":"assistant","sessionId":"def","message":{"role":"assistant","content":[{"type":"text","text":"It formats a date."}]}}

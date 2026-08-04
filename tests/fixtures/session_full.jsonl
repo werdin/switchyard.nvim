@@ -1,0 +1,11 @@
+{"type":"last-prompt","lastPrompt":"first draft","leafUuid":"u1","sessionId":"abc"}
+{"type":"system","cwd":"/home/werdin/projects/api","gitBranch":"main","sessionId":"abc","timestamp":"2026-07-27T17:02:02.945Z","version":"2.1.214"}
+{"type":"user","sessionId":"abc","message":{"role":"user","content":"add a refund type to the order widget"}}
+{"type":"ai-title","aiTitle":"Draft title","sessionId":"abc"}
+{"type":"assistant","sessionId":"abc","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/repo/src/Order.php"}}]}}
+{"type":"system","cwd":"/home/werdin/projects/api/.claude/worktrees/feat-289","gitBranch":"feat-289","sessionId":"abc","timestamp":"2026-07-27T17:30:00.000Z","version":"2.1.214"}
+{"type":"user","sessionId":"abc","message":{"role":"user","content":[{"type":"text","text":"now write the tests"}]}}
+{"type":"assistant","sessionId":"abc","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"/repo/tests/RefundTest.php"}},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"ai-title","aiTitle":"Add refund type to order widget","sessionId":"abc"}
+{"type":"last-prompt","lastPrompt":"check the tests once more","leafUuid":"u2","sessionId":"abc"}
+{"type":"system","cwd":"/home/werdin/projects/api/.claude/worktrees/feat-289","gitBranch":"feat-289","sessionId":"abc","timestamp":"2026-07-27T18:22:02.945Z","version":"2.1.214"}

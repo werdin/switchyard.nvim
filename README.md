@@ -2,8 +2,6 @@
 
 Git worktrees and AI coding sessions in one picker for Neovim.
 
-> Status: in development. Not yet usable.
-
 ## What it does
 
 Lists the worktrees of the current repository alongside the AI sessions that ran in
@@ -16,13 +14,104 @@ one you pick.
   follow, so no stale buffers from another worktree
 - **Safe delete** — reports uncommitted changes and unmerged commits before removing
 
+## Usage
+
+```lua
+{
+  "vwm/switchyard.nvim",
+  dependencies = { "folke/snacks.nvim", "folke/persistence.nvim" },
+  opts = {
+    worktree_dir = ".claude/worktrees",
+  },
+  keys = {
+    { "<leader>gw", "<cmd>Switchyard<cr>", desc = "Worktrees & sessions" },
+  },
+}
+```
+
+`opts` is passed to `require("switchyard").setup()`; `:Switchyard` opens the worktree
+picker for the repository containing the current directory.
+
+## Keys
+
+In the worktree picker:
+
+| Key | Action |
+|---|---|
+| `<CR>` | switch the workspace to this worktree |
+| `<C-s>` | list the sessions of this worktree |
+| `<C-n>` | create a worktree from a branch |
+| `<C-d>` | delete this worktree, after a report of what is lost |
+| `<C-y>` | copy the worktree path |
+
+In the session list: `<CR>` switches the workspace to the session's worktree and resumes
+that session in a terminal; `<C-o>` goes back to the worktree list.
+
+## Configuration
+
+Defaults, passed to `setup()`:
+
+```lua
+require("switchyard").setup({
+  worktree_dir = ".claude/worktrees",
+  providers = { "claude" },
+  claude = { cmd = { "claude" } },
+})
+```
+
+- `worktree_dir` — path, relative to the repository root, where `<C-n>` creates new
+  worktrees (`<worktree_dir>/<branch-slug>`).
+- `providers` — names of the session providers to enable. Each listed name is
+  `require`d as `switchyard.providers.<name>`; an unknown or misconfigured provider is
+  skipped with a warning instead of aborting `setup()`.
+- `claude` — options forwarded to the `claude` provider:
+  - `claude.cmd` — base command used to resume a session (`--resume <id>` is appended).
+    Override this to point at a wrapper script or a non-default binary.
+
+## Events
+
+Two `User` autocmd patterns fire around a workspace switch, for other plugins
+(lualine, tabby, lazygit, …) to hook:
+
+| Pattern | When |
+|---|---|
+| `SwitchyardLeavePre` | before the current workspace is torn down |
+| `SwitchyardEnter` | after the new worktree is active; `data.path` holds the path |
+
+```lua
+vim.api.nvim_create_autocmd("User", {
+  pattern = "SwitchyardEnter",
+  callback = function(args)
+    print("switched to " .. args.data.path)
+  end,
+})
+```
+
+## What "switching" actually does
+
+Picking a worktree is a full workspace replacement, not a `:cd`. In order:
+
+1. If any buffer has unsaved changes, prompt to save, discard, or cancel. Cancelling
+   aborts the switch and leaves the workspace untouched.
+2. Save the current persistence.nvim session (if there is anything worth saving).
+3. Change directory to the target worktree.
+4. Close every buffer.
+5. Restore that worktree's own persistence.nvim session.
+6. Restart LSP clients, so they relaunch with the new root and attach correctly.
+
+Buffers from the previous worktree do not survive the switch — this is deliberate.
+Worktree paths differ from the main repository by one path segment
+(`.claude/worktrees/<branch>`), so a picker or buffer list mixing files from two
+worktrees makes it easy to edit the wrong copy of a file without noticing. Each
+worktree gets its own persistence.nvim session (keyed by `getcwd()`), so nothing is
+lost — the previous worktree's buffers are exactly as you left them next time you
+switch back to it.
+
 ## Requirements
 
-- Neovim >= 0.10
+- Neovim >= 0.10 (uses `vim.uv`, `vim.system`, `vim.lsp.get_clients`)
 - [snacks.nvim](https://github.com/folke/snacks.nvim) (picker)
 - [persistence.nvim](https://github.com/folke/persistence.nvim) (workspace switching)
 - git >= 2.30
-
-## Status
 
 See `docs/design.md` for the full design.
