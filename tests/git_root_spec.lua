@@ -15,10 +15,7 @@ describe("git.strip_git_dir_suffix", function()
   end)
 
   it("does not mangle a non-bare checkout whose directory legitimately ends in .git", function()
-    assert.equals(
-      "/tmp/scratch/myrepo.git",
-      git.strip_git_dir_suffix("/tmp/scratch/myrepo.git/.git")
-    )
+    assert.equals("/tmp/scratch/myrepo.git", git.strip_git_dir_suffix("/tmp/scratch/myrepo.git/.git"))
   end)
 
   it("leaves a submodule's .git/modules metadata directory unchanged (known limitation)", function()

@@ -123,11 +123,9 @@ end
 ---@param cwd string
 ---@return string?
 function M.root(cwd)
+  local cmd = { "git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir" }
   local ok, out = pcall(function()
-    return vim.system(
-      { "git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir" },
-      { text = true }
-    ):wait()
+    return vim.system(cmd, { text = true }):wait()
   end)
   if not ok or out.code ~= 0 then
     return nil

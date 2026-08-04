@@ -2,10 +2,7 @@ local claude = require("switchyard.providers.claude")
 
 describe("claude.resume_cmd", function()
   it("builds a resume invocation for a session id", function()
-    assert.same(
-      { "claude", "--resume", "abc-123" },
-      claude.resume_cmd({ id = "abc-123", provider = "claude" })
-    )
+    assert.same({ "claude", "--resume", "abc-123" }, claude.resume_cmd({ id = "abc-123", provider = "claude" }))
   end)
 
   it("honours a configured command", function()

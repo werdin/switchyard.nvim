@@ -57,17 +57,14 @@ describe("picker.current_worktree", function()
     assert.equals(MAIN, picker.current_worktree(worktrees, "/repo/src/lib"))
   end)
 
-  it(
-    "picks the nested .claude/worktrees/<branch> worktree over the main one when cwd is inside it",
-    function()
-      -- Nested worktrees live physically inside the main worktree's directory,
-      -- so a naive prefix test would match both. Only the longest match --
-      -- the nested one -- is the worktree the cursor is actually in.
-      local result = picker.current_worktree(worktrees, "/repo/.claude/worktrees/feat-x/src")
-      assert.equals(NESTED, result)
-      assert.is_not.equals(MAIN, result)
-    end
-  )
+  it("picks the nested .claude/worktrees/<branch> worktree over the main one when cwd is inside it", function()
+    -- Nested worktrees live physically inside the main worktree's directory,
+    -- so a naive prefix test would match both. Only the longest match --
+    -- the nested one -- is the worktree the cursor is actually in.
+    local result = picker.current_worktree(worktrees, "/repo/.claude/worktrees/feat-x/src")
+    assert.equals(NESTED, result)
+    assert.is_not.equals(MAIN, result)
+  end)
 
   it("does not treat a sibling with a shared string prefix as a match", function()
     -- "/repo/feat" must not be considered inside "/repo/feature-x": this is

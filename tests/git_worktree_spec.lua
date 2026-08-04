@@ -48,16 +48,16 @@ local BARE = table.concat({
 -- line (each followed by a free-text reason) and a worktree path containing
 -- a space.
 local REAL_CAPTURE = table.concat({
-  "worktree /tmp/claude-1000/-home-werdin-nixos-config/972ca14e-1194-4f81-a8d3-109f40ee1a31/scratchpad/wt-demo/repo",
+  "worktree /tmp/wt-demo/repo",
   "HEAD 160d38e7e7393a6c96f2f716747ee63f5b7a31d9",
   "branch refs/heads/main",
   "",
-  "worktree /tmp/claude-1000/-home-werdin-nixos-config/972ca14e-1194-4f81-a8d3-109f40ee1a31/scratchpad/wt-demo/wt spike",
+  "worktree /tmp/wt-demo/wt spike",
   "HEAD 160d38e7e7393a6c96f2f716747ee63f5b7a31d9",
   "branch refs/heads/spike-branch",
   "prunable gitdir file points to non-existent location",
   "",
-  "worktree /tmp/claude-1000/-home-werdin-nixos-config/972ca14e-1194-4f81-a8d3-109f40ee1a31/scratchpad/wt-demo/wt-locked",
+  "worktree /tmp/wt-demo/wt-locked",
   "HEAD 160d38e7e7393a6c96f2f716747ee63f5b7a31d9",
   "branch refs/heads/locked-branch",
   "locked long-running feature",
@@ -110,19 +110,13 @@ describe("git.parse_worktree_list", function()
     local wts = git.parse_worktree_list(REAL_CAPTURE)
     assert.equals(3, #wts)
 
-    assert.equals(
-      "/tmp/claude-1000/-home-werdin-nixos-config/972ca14e-1194-4f81-a8d3-109f40ee1a31/scratchpad/wt-demo/wt spike",
-      wts[2].path
-    )
+    assert.equals("/tmp/wt-demo/wt spike", wts[2].path)
     assert.equals("spike-branch", wts[2].branch)
     assert.is_nil(wts[2].prunable)
     assert.is_nil(wts[2].locked)
     assert.is_nil(wts[2].reason)
 
-    assert.equals(
-      "/tmp/claude-1000/-home-werdin-nixos-config/972ca14e-1194-4f81-a8d3-109f40ee1a31/scratchpad/wt-demo/wt-locked",
-      wts[3].path
-    )
+    assert.equals("/tmp/wt-demo/wt-locked", wts[3].path)
     assert.equals("locked-branch", wts[3].branch)
     assert.is_nil(wts[3].prunable)
     assert.is_nil(wts[3].locked)
@@ -131,9 +125,6 @@ describe("git.parse_worktree_list", function()
 
   it("does not truncate a worktree path containing a space", function()
     local wts = git.parse_worktree_list(REAL_CAPTURE)
-    assert.equals(
-      "/tmp/claude-1000/-home-werdin-nixos-config/972ca14e-1194-4f81-a8d3-109f40ee1a31/scratchpad/wt-demo/wt spike",
-      wts[2].path
-    )
+    assert.equals("/tmp/wt-demo/wt spike", wts[2].path)
   end)
 end)

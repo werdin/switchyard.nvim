@@ -36,19 +36,13 @@ function M.setup(opts)
         local setup_ok, err = pcall(provider.setup, M.config[name])
         if not setup_ok then
           loaded = false
-          vim.notify(
-            ("switchyard: provider %s failed to configure: %s"):format(name, err),
-            vim.log.levels.WARN
-          )
+          vim.notify(("switchyard: provider %s failed to configure: %s"):format(name, err), vim.log.levels.WARN)
         end
       end
       if loaded then
         local reg_ok, err = pcall(providers.register, provider)
         if not reg_ok then
-          vim.notify(
-            ("switchyard: provider %s is not a valid provider: %s"):format(name, err),
-            vim.log.levels.WARN
-          )
+          vim.notify(("switchyard: provider %s is not a valid provider: %s"):format(name, err), vim.log.levels.WARN)
         end
       end
     end

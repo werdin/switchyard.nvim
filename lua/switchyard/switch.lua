@@ -25,10 +25,7 @@ local function confirm_dirty()
     names[#names + 1] = "  " .. vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":.")
   end
 
-  local prompt = ("%d unsaved buffer(s):\n%s\n\nWhat should happen?"):format(
-    #dirty,
-    table.concat(names, "\n")
-  )
+  local prompt = ("%d unsaved buffer(s):\n%s\n\nWhat should happen?"):format(#dirty, table.concat(names, "\n"))
   local choice = vim.fn.confirm(prompt, "&Save all\n&Discard\n&Cancel", 3)
 
   if choice == 1 then

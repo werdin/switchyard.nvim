@@ -55,10 +55,7 @@ describe("claude.parse_session", function()
     end)
 
     it("still reads the first prompt", function()
-      assert.equals(
-        "what does this function do?",
-        claude.parse_session(fixture("session_minimal.jsonl")).first_prompt
-      )
+      assert.equals("what does this function do?", claude.parse_session(fixture("session_minimal.jsonl")).first_prompt)
     end)
 
     it("reports zero duration for a single timestamp", function()

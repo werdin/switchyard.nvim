@@ -83,9 +83,7 @@ end
 ---@param now integer unix seconds, injected so the output is testable
 ---@return string[]
 function M.session_lines(session, now)
-  local headline = one_line(session.title)
-    or one_line(session.first_prompt)
-    or session.id:sub(1, 8)
+  local headline = one_line(session.title) or one_line(session.first_prompt) or session.id:sub(1, 8)
 
   -- A session that has not been hydrated yet carries only id/path/mtime, so
   -- every descriptive field has to tolerate nil.
@@ -148,8 +146,7 @@ function M.worktree_lines(worktree, sessions, now)
       lines[#lines + 1] = labeled("upstream", "none")
     end
 
-    lines[#lines + 1] =
-      labeled("changes", worktree.dirty == 0 and "clean" or (worktree.dirty .. " file(s) modified"))
+    lines[#lines + 1] = labeled("changes", worktree.dirty == 0 and "clean" or (worktree.dirty .. " file(s) modified"))
   end
   lines[#lines + 1] = ""
 

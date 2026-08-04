@@ -10,8 +10,18 @@ describe("providers registry", function()
   end)
 
   it("returns registered providers in registration order", function()
-    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end })
-    providers.register({ name = "b", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end })
+    providers.register({
+      name = "a",
+      sessions_for = function() end,
+      resume_cmd = function() end,
+      hydrate = function() end,
+    })
+    providers.register({
+      name = "b",
+      sessions_for = function() end,
+      resume_cmd = function() end,
+      hydrate = function() end,
+    })
     local names = {}
     for _, p in ipairs(providers.enabled()) do
       names[#names + 1] = p.name
@@ -20,8 +30,18 @@ describe("providers registry", function()
   end)
 
   it("replaces a provider registered twice under the same name", function()
-    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end })
-    providers.register({ name = "a", sessions_for = function() end, resume_cmd = function() end, hydrate = function() end })
+    providers.register({
+      name = "a",
+      sessions_for = function() end,
+      resume_cmd = function() end,
+      hydrate = function() end,
+    })
+    providers.register({
+      name = "a",
+      sessions_for = function() end,
+      resume_cmd = function() end,
+      hydrate = function() end,
+    })
     assert.equals(1, #providers.enabled())
   end)
 
