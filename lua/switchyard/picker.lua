@@ -170,13 +170,7 @@ function M.worktrees(opts)
         switchyard_sessions = function(picker, item)
           if item then
             picker:close()
-            -- TODO(task-12): M.sessions is added in Task 12. Once it exists
-            -- unconditionally, this guard can go away.
-            if M.sessions then
-              M.sessions(item.worktree, item.sessions)
-            else
-              vim.notify("switchyard: session picker not implemented yet", vim.log.levels.WARN)
-            end
+            M.sessions(item.worktree, item.sessions)
           end
         end,
         switchyard_create = function(picker)
@@ -220,6 +214,95 @@ function M.worktrees(opts)
       },
     })
   end)
+end
+
+--- Open a terminal running `cmd` in `cwd`.
+---@param cmd string[]
+---@param cwd string
+local function open_terminal(cmd, cwd)
+  if Snacks and Snacks.terminal then
+    Snacks.terminal(cmd, { cwd = cwd, win = { position = "float" } })
+  else
+    vim.cmd.tabnew()
+    vim.fn.termopen(cmd, { cwd = cwd })
+  end
+end
+
+--- List the sessions of one worktree and resume the selected one.
+---@param worktree SwitchyardWorktree
+---@param sessions SwitchyardSession[]
+function M.sessions(worktree, sessions)
+  if #sessions == 0 then
+    vim.notify("switchyard: no sessions for " .. (worktree.branch or worktree.path), vim.log.levels.WARN)
+    return
+  end
+
+  local items = {}
+  for index, session in ipairs(sessions) do
+    items[index] = {
+      idx = index,
+      text = table.concat({
+        session.title or "",
+        session.first_prompt or "",
+        session.last_prompt or "",
+        session.id,
+      }, " "),
+      file = session.path,
+      session = session,
+    }
+  end
+
+  local now = os.time()
+
+  Snacks.picker({
+    title = "Sessions · " .. (worktree.branch or vim.fn.fnamemodify(worktree.path, ":t")),
+    items = items,
+    format = function(item)
+      local session = item.session
+      return {
+        { recap.relative_time(session.mtime or now, now), "SnacksPickerComment" },
+        { "  " },
+        { session.title or session.first_prompt or session.id:sub(1, 8), "SnacksPickerLabel" },
+      }
+    end,
+    preview = function(ctx)
+      ctx.preview:reset()
+      ctx.preview:set_title(ctx.item.session.id:sub(1, 8))
+      local lines = { "# Session", "" }
+      vim.list_extend(lines, recap.session_lines(providers.hydrate(ctx.item.session), now))
+      vim.list_extend(lines, { "", "id:   " .. ctx.item.session.id, "file: " .. ctx.item.session.path })
+      ctx.preview:set_lines(lines)
+      ctx.preview:highlight({ ft = "markdown" })
+    end,
+    confirm = function(picker, item)
+      picker:close()
+      if not item then
+        return
+      end
+      if not switch.to(worktree.path) then
+        return
+      end
+      local provider = providers.find(item.session.provider)
+      if not provider then
+        vim.notify("switchyard: no provider named " .. item.session.provider, vim.log.levels.ERROR)
+        return
+      end
+      open_terminal(provider.resume_cmd(item.session), worktree.path)
+    end,
+    actions = {
+      switchyard_back = function(picker)
+        picker:close()
+        M.worktrees()
+      end,
+    },
+    win = {
+      input = {
+        keys = {
+          ["<c-o>"] = { "switchyard_back", mode = { "n", "i" } },
+        },
+      },
+    },
+  })
 end
 
 return M
