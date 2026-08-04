@@ -34,20 +34,22 @@ function M.create(cwd)
       return
     end
 
-    local path = root .. "/" .. config.worktree_dir .. "/" .. dir_name(branch)
+    -- Deliberately not named `path`: that would shadow the module of the same
+    -- name required at the top of this file.
+    local target = root .. "/" .. config.worktree_dir .. "/" .. dir_name(branch)
 
-    if vim.fn.isdirectory(path) == 1 then
-      vim.notify("switchyard: " .. path .. " already exists", vim.log.levels.ERROR)
+    if vim.fn.isdirectory(target) == 1 then
+      vim.notify("switchyard: " .. target .. " already exists", vim.log.levels.ERROR)
       return
     end
 
-    vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
+    vim.fn.mkdir(vim.fn.fnamemodify(target, ":h"), "p")
 
     -- Create the branch when it does not exist yet, otherwise check out the
     -- existing one into the new worktree.
     local exists = vim.system({ "git", "-C", root, "rev-parse", "--verify", "--quiet", branch }):wait().code == 0
-    local cmd = exists and { "git", "-C", root, "worktree", "add", path, branch }
-      or { "git", "-C", root, "worktree", "add", "-b", branch, path }
+    local cmd = exists and { "git", "-C", root, "worktree", "add", target, branch }
+      or { "git", "-C", root, "worktree", "add", "-b", branch, target }
 
     local res = vim.system(cmd, { text = true }):wait()
     if res.code ~= 0 then
@@ -55,7 +57,7 @@ function M.create(cwd)
       return
     end
 
-    switch.to(path)
+    switch.to(target)
   end)
 end
 
@@ -97,8 +99,8 @@ local function is_merged(root, branch)
   if not branch then
     return true
   end
-  local res =
-    vim.system({ "git", "-C", root, "branch", "--merged", "HEAD", "--format=%(refname:short)" }, { text = true }):wait()
+  local cmd = { "git", "-C", root, "branch", "--merged", "HEAD", "--format=%(refname:short)" }
+  local res = vim.system(cmd, { text = true }):wait()
   if res.code ~= 0 then
     return false
   end
