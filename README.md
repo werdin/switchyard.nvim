@@ -1,5 +1,7 @@
 # switchyard.nvim
 
+[![ci](https://github.com/vwm/switchyard.nvim/actions/workflows/ci.yml/badge.svg)](https://github.com/vwm/switchyard.nvim/actions/workflows/ci.yml)
+
 Git worktrees and AI coding sessions in one picker for Neovim.
 
 ## What it does
@@ -14,7 +16,9 @@ one you pick.
   follow, so no stale buffers from another worktree
 - **Safe delete** — reports uncommitted changes and unmerged commits before removing
 
-## Usage
+## Installation
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
 
 ```lua
 {
@@ -114,4 +118,24 @@ switch back to it.
 - [persistence.nvim](https://github.com/folke/persistence.nvim) (workspace switching)
 - git >= 2.30
 
-See `docs/design.md` for the full design.
+[neo-tree.nvim](https://github.com/nvim-neo-tree/neo-tree.nvim) is optional: when it is
+loaded, its root follows a switch. Run `:checkhealth switchyard` to verify the setup.
+
+## Documentation
+
+`:help switchyard` after installation, or [`doc/switchyard.txt`](doc/switchyard.txt) here.
+[`docs/design.md`](docs/design.md) covers the full design and the reasoning behind it.
+
+## Contributing
+
+```sh
+make test          # plenary specs, headless
+make lint          # luacheck
+make format        # stylua
+```
+
+All three run in CI on every push and pull request.
+
+## License
+
+[MIT](LICENSE)

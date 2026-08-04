@@ -1,0 +1,209 @@
+*switchyard.txt*        Git worktrees and AI coding sessions in one picker
+
+==============================================================================
+CONTENTS                                                  *switchyard-contents*
+
+  1. Introduction ........................... |switchyard-introduction|
+  2. Requirements ........................... |switchyard-requirements|
+  3. Setup .................................. |switchyard-setup|
+  4. Configuration .......................... |switchyard-configuration|
+  5. Commands ............................... |switchyard-commands|
+  6. Mappings ............................... |switchyard-mappings|
+  7. Switching .............................. |switchyard-switching|
+  8. Events ................................. |switchyard-events|
+  9. Providers .............................. |switchyard-providers|
+ 10. Health ................................. |switchyard-health|
+
+==============================================================================
+1. INTRODUCTION                                       *switchyard-introduction*
+
+switchyard.nvim lists the worktrees of the current repository alongside the AI
+coding sessions that ran in them, previews what each session was about, and
+switches your whole workspace to the one you pick.
+
+  - Worktree-centric picker: branch, dirty state, ahead/behind, session count.
+  - Session recap in the preview: title, where you left off, files touched.
+  - Full workspace switch: buffers, session layout, LSP roots and the file
+    tree all follow, so no stale buffers from another worktree.
+  - Safe delete: reports uncommitted changes and unmerged commits before
+    removing a worktree.
+
+==============================================================================
+2. REQUIREMENTS                                       *switchyard-requirements*
+
+  - Neovim >= 0.10 (uses |vim.uv|, |vim.system()|, |vim.lsp.get_clients()|)
+  - snacks.nvim        https://github.com/folke/snacks.nvim (picker)
+  - persistence.nvim   https://github.com/folke/persistence.nvim (sessions)
+  - git >= 2.30
+
+neo-tree.nvim is optional: when it is loaded, its root follows a switch.
+
+Run |:checkhealth| switchyard to verify all of this.
+
+==============================================================================
+3. SETUP                                                     *switchyard-setup*
+
+With lazy.nvim: >lua
+
+    {
+      "vwm/switchyard.nvim",
+      dependencies = { "folke/snacks.nvim", "folke/persistence.nvim" },
+      opts = {
+        worktree_dir = ".claude/worktrees",
+      },
+      keys = {
+        { "<leader>gw", "<cmd>Switchyard<cr>", desc = "Worktrees & sessions" },
+      },
+    }
+<
+`opts` is passed to `require("switchyard").setup()`.
+
+==============================================================================
+4. CONFIGURATION                                     *switchyard-configuration*
+
+                                                        *switchyard.setup()*
+Defaults: >lua
+
+    require("switchyard").setup({
+      worktree_dir = ".claude/worktrees",
+      providers = { "claude" },
+      claude = { cmd = { "claude" } },
+    })
+<
+worktree_dir ~
+    Path, relative to the repository root, where |switchyard-mappings| `<C-n>`
+    creates new worktrees, as `<worktree_dir>/<branch-slug>`.
+
+providers ~
+    Names of the session providers to enable. Each listed name is `require`d
+    as `switchyard.providers.<name>`; an unknown or misconfigured provider is
+    skipped with a warning instead of aborting `setup()`.
+
+claude ~
+    Options forwarded to the `claude` provider.
+
+    claude.cmd ~
+        Base command used to resume a session; `--resume <id>` is appended.
+        Override it to point at a wrapper script or a non-default binary.
+
+==============================================================================
+5. COMMANDS                                               *switchyard-commands*
+
+                                                                *:Switchyard*
+:Switchyard             Open the worktree picker for the repository containing
+                        the current directory.
+
+The same picker is available from Lua: >lua
+
+    require("switchyard").open()
+<
+==============================================================================
+6. MAPPINGS                                               *switchyard-mappings*
+
+In the worktree picker:
+
+    <CR>        switch the workspace to this worktree
+    <C-s>       list the sessions of this worktree
+    <C-n>       create a worktree from a branch
+    <C-d>       delete this worktree, after a report of what is lost
+    <C-y>       copy the worktree path
+
+In the session list:
+
+    <CR>        switch to the session's worktree and resume that session in a
+                terminal
+    <C-o>       go back to the worktree list
+
+==============================================================================
+7. SWITCHING                                             *switchyard-switching*
+
+Picking a worktree is a full workspace replacement, not a |:cd|. In order:
+
+  1. If any buffer has unsaved changes, prompt to save, discard, or cancel.
+     Cancelling aborts the switch and leaves the workspace untouched.
+  2. Save the current persistence.nvim session, if there is anything worth
+     saving.
+  3. Change directory to the target worktree.
+  4. Close every buffer.
+  5. Restore that worktree's own persistence.nvim session.
+  6. Restart LSP clients, so they relaunch with the new root and attach
+     correctly.
+
+Buffers from the previous worktree do not survive the switch — this is
+deliberate. Worktree paths differ from the main repository by one path segment
+(`.claude/worktrees/<branch>`), so a picker or buffer list mixing files from
+two worktrees makes it easy to edit the wrong copy of a file without noticing.
+Each worktree gets its own persistence.nvim session, keyed by |getcwd()|, so
+nothing is lost: the previous worktree's buffers are exactly as you left them
+next time you switch back.
+
+==============================================================================
+8. EVENTS                                                   *switchyard-events*
+
+Two |User| autocommand patterns fire around a workspace switch, for other
+plugins (lualine, tabby, lazygit, …) to hook into:
+
+                                                    *SwitchyardLeavePre*
+SwitchyardLeavePre      Before the current workspace is torn down.
+
+                                                    *SwitchyardEnter*
+SwitchyardEnter         After the new worktree is active. `data.path` holds
+                        the path of the new worktree.
+>lua
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "SwitchyardEnter",
+      callback = function(args)
+        print("switched to " .. args.data.path)
+      end,
+    })
+<
+==============================================================================
+9. PROVIDERS                                             *switchyard-providers*
+
+A provider maps a directory to the AI sessions that ran in it. v1 ships one,
+`claude`, which reads Claude Code's `~/.claude/projects` storage.
+
+A provider is a table with these fields: >lua
+
+    ---@class SwitchyardProvider
+    ---@field name string
+    ---@field sessions_for fun(cwd: string, cb: fun(s: SwitchyardSession[]))
+    ---@field resume_cmd fun(session: SwitchyardSession): string[]
+    ---@field hydrate fun(session: SwitchyardSession): SwitchyardSession
+<
+`sessions_for` is asynchronous and must invoke its callback exactly once.
+`hydrate` fills in the descriptive fields of a session (title, prompts, files)
+and is called lazily, only for the sessions actually shown.
+
+A session looks like this: >lua
+
+    ---@class SwitchyardSession
+    ---@field id string
+    ---@field provider string
+    ---@field path string
+    ---@field mtime integer
+    ---@field title string?
+    ---@field first_prompt string?
+    ---@field last_prompt string?
+    ---@field message_count integer
+    ---@field duration_sec integer?
+    ---@field files string[]
+    ---@field version string?
+<
+Register your own with: >lua
+
+    require("switchyard.providers").register(provider)
+<
+See `docs/design.md` in the repository for the full design.
+
+==============================================================================
+10. HEALTH                                                  *switchyard-health*
+
+>vim
+    :checkhealth switchyard
+<
+Reports the Neovim and git versions, whether snacks.nvim and persistence.nvim
+are available, which providers are registered, and whether the `claude`
+command can be found in $PATH.
+
+vim:tw=78:ts=8:noet:ft=help:norl:
