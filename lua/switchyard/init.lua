@@ -19,9 +19,6 @@ M.config = vim.deepcopy(defaults)
 ---@param opts SwitchyardConfig?
 function M.setup(opts)
   M.config = vim.tbl_deep_extend("force", vim.deepcopy(defaults), opts or {})
-  if opts and opts.providers then
-    M.config.providers = opts.providers -- replace outright, do not merge lists
-  end
 
   local providers = require("switchyard.providers")
   providers.reset()
