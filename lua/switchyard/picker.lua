@@ -9,6 +9,23 @@ local M = {}
 -- file is the expensive part, so this bounds the cost of moving the cursor.
 local PREVIEW_SESSIONS = 5
 
+-- How many sessions the session picker hydrates eagerly, before it ever
+-- opens. Unlike the worktree level -- which lists sessions only as a count
+-- and hydrates nothing until the cursor lands on a row -- this level's rows
+-- *are* titles and prompts: an id-only label is close to useless when the
+-- entire point of the screen is picking a session by what it was about. That
+-- is worth paying for up front, but not without a bound: hydrating averages
+-- ~2.7 ms/session cold (measured on real session files up to ~1.3 MB each),
+-- and the largest worktree seen in practice has 54 sessions (~145 ms total,
+-- once -- the provider caches hydration, so every later open of the same
+-- worktree is near-instant). A long-lived main branch could accumulate far
+-- more than that, so this cap keeps the worst case near half a second
+-- instead of growing unbounded. Sessions arrive newest-first, so the ones
+-- past the cap are the oldest and least likely to be what the user wants
+-- right now; they still appear in the list, just with an id label instead of
+-- a title, exactly like every row does before Task 12 hydrated anything.
+local SESSION_HYDRATE_CAP = 200
+
 --- Short, aligned status suffix for a worktree row.
 ---@param wt SwitchyardWorktree
 ---@return string
@@ -228,6 +245,16 @@ local function open_terminal(cmd, cwd)
   end
 end
 
+--- How many of `count` sessions to hydrate given `cap`. Pulled out of
+--- `M.sessions` so the cap arithmetic -- the only part of that function with
+--- no Snacks/UI dependency -- can be unit tested directly.
+---@param count integer
+---@param cap integer
+---@return integer
+function M.hydrate_count(count, cap)
+  return math.min(count, cap)
+end
+
 --- List the sessions of one worktree and resume the selected one.
 ---@param worktree SwitchyardWorktree
 ---@param sessions SwitchyardSession[]
@@ -235,6 +262,22 @@ function M.sessions(worktree, sessions)
   if #sessions == 0 then
     vim.notify("switchyard: no sessions for " .. (worktree.branch or worktree.path), vim.log.levels.WARN)
     return
+  end
+
+  -- Sessions arrive newest-first (see providers.sessions_for), so hydrating
+  -- a prefix means hydrating the most recent ones and leaving only the
+  -- oldest tail as stubs when the cap bites.
+  local hydrate_count = M.hydrate_count(#sessions, SESSION_HYDRATE_CAP)
+  for i = 1, hydrate_count do
+    sessions[i] = providers.hydrate(sessions[i])
+  end
+  if hydrate_count < #sessions then
+    vim.notify(
+      ("switchyard: %d older session(s) listed but not searchable by content (hydrate cap reached)"):format(
+        #sessions - hydrate_count
+      ),
+      vim.log.levels.INFO
+    )
   end
 
   local items = {}
