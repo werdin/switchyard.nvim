@@ -61,9 +61,17 @@ local function has_saveable_buffer()
 end
 
 --- Close every buffer so no path from the previous worktree survives.
+--- Deleting a live terminal buffer kills its job, and TermClose then reports
+--- status -1 — which the plugin owning the job reads as a crash (claudecode.nvim
+--- notifies "Claude exited with code -1"). The job is dying because we are
+--- tearing the workspace down, so drop the buffer-local TermClose handlers first.
+--- Buffer-lifecycle autocmds still fire, so plugin state is still cleaned up.
 local function wipe_buffers()
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_valid(buf) then
+      if vim.bo[buf].buftype == "terminal" then
+        pcall(vim.api.nvim_clear_autocmds, { event = "TermClose", buffer = buf })
+      end
       pcall(vim.api.nvim_buf_delete, buf, { force = true })
     end
   end
